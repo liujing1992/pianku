@@ -31,6 +31,9 @@ jobs:
       - name: 应用去广告补丁
         run: python3 patch.py decoded
 
+      - name: smali 静态体检（拦孤立 move-result / 悬空跳转）
+        run: python3 check_smali.py decoded
+
       - name: 回编译（只为拿 dex）
         run: java -jar apktool.jar b decoded -o compiled.apk
 
