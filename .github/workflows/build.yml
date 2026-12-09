@@ -33,7 +33,9 @@ jobs:
           java -jar uber-apk-signer.jar --apks unsigned.apk --out signed
 
       - name: 重命名产物
-        run: cp signed/*aligned*signed.apk pianku-noads.apk
+        run: |
+          ls -la signed/
+          cp signed/*aligned*Signed.apk pianku-noads.apk
 
       - name: 上传 APK
         uses: actions/upload-artifact@v4
