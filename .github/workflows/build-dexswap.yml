@@ -58,10 +58,36 @@ jobs:
           path: pianku-noads.apk
           retention-days: 90
 
+      - name: 清理历史 Release（只删 build-* 旧产物）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release list --limit 100 --json tagName -q '.[].tagName' | while read -r t; do
+            case "$t" in
+              build-*) echo "删除旧 Release: $t"; gh release delete "$t" --yes --cleanup-tag || true ;;
+            esac
+          done
+
       - name: 发布到 Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: 片库去广告版 build-${{ github.run_number }}
+          tag_name: noads-latest
+          name: 片库 去广告版（最新）
+          make_latest: true
+          overwrite_files: true
+          body: |
+            ## 片库 0.1.28 · 去广告版
+
+            - 移除首页 / 详情 / 源广场横幅广告
+            - 移除搜索信息流广告
+            - 移除激励视频入口与奖励回调
+            - 只替换 dex，资源与原版**字节级一致**
+
+            ### 安装说明
+            先卸载手机上已有的片库（含官方版）再安装本包 —— 重签名与原版不同，无法覆盖安装。
+
+            ### 构建信息
+            - 提交：${{ github.sha }}
+            - 构建号：${{ github.run_number }}
+            - 构建时间：${{ github.run_started_at }}
           files: pianku-noads.apk
-          generate_release_notes: true
