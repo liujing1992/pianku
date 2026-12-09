@@ -3,3 +3,6 @@ test/
 signed/
 unsigned.apk
 *.apk.1
+
+__pycache__/
+*.pyc
