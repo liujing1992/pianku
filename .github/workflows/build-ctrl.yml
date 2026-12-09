@@ -2,6 +2,9 @@ name: 对照构建-定位闪退
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'ctrl-trigger.txt'
 
 jobs:
   ctrl:
