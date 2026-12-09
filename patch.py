@@ -91,11 +91,21 @@ def clean_manifest():
     ]
     out = []
     removed = 0
+    skipping = None  # 正在跳过的组件标签名
     for ln in lines:
-        if re.search(r'<(activity|service|provider|receiver)\b', ln):
-            if any(pkg in ln for pkg in ad_pkgs):
-                removed += 1
-                continue
+        # 正在跳过某个组件的子标签直到结束标签
+        if skipping:
+            if '</%s>' % skipping in ln:
+                skipping = None
+            continue  # 删掉子标签（meta-data / intent-filter 等）
+        m = re.search(r'<(activity|service|provider|receiver)\b', ln)
+        if m and any(pkg in ln for pkg in ad_pkgs):
+            tag = m.group(1)
+            removed += 1
+            # 自闭合标签直接删；否则进入跳过模式连子标签一起删
+            if '/>' not in ln:
+                skipping = tag
+            continue
         out.append(ln)
     open(p, 'w', encoding='utf-8').write('\n'.join(out))
     print('  [OK] Manifest 删除 %d 个广告组件声明' % removed)
@@ -131,7 +141,10 @@ def main():
     restore_ondestroy()
 
     print('\n[4/4] 清理 Manifest 广告组件')
-    clean_manifest()
+    # 已禁用：按行删除组件会留下孤儿子标签（meta-data/intent-filter），
+    # 破坏 XML 结构导致 aapt2 回编译失败。
+    # SDK 初始化已掐 + 调用点已空，组件留着也不会启动，跳过这步最稳。
+    # clean_manifest()
 
     print('\n=== 补丁应用完成 ===')
 
