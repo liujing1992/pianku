@@ -59,50 +59,58 @@ def check_method(lines, fname, mname):
     return errs
 
 
+def iter_smali(dec):
+    """支持传目录或单个 .smali 文件（单文件时 os.walk 返回空，会假阳性通过）"""
+    if os.path.isfile(dec):
+        if dec.endswith('.smali'):
+            yield dec
+        return
+    for root, _, names in os.walk(dec):
+        for n in names:
+            if n.endswith('.smali'):
+                yield os.path.join(root, n)
+
+
 def main():
     all_errs = []
     files = 0
-    for root, _, names in os.walk(DEC):
-        for n in names:
-            if not n.endswith('.smali'):
-                continue
-            p = os.path.join(root, n)
-            try:
-                txt = open(p, encoding='utf-8').read()
-            except Exception:
-                continue
-            files += 1
-            rel = os.path.relpath(p, DEC)
-            # 按方法切块
-            pos = 0
-            while True:
-                a = txt.find('.method ', pos)
-                if a < 0:
-                    break
-                b = txt.find('.end method', a)
-                if b < 0:
-                    break
-                block = txt[a:b].split('\n')
-                mname = block[0].strip()
-                all_errs.extend(check_method(block, rel, mname))
-                # 3. 悬空跳转
-                labels = set()
-                for l in block:
-                    ls = l.strip()
-                    if ls.startswith(':') and ls and ' ' not in ls and not ls.startswith(':.') \
-                       and not ls.endswith(','):
-                        labels.add(ls.split()[0])
-                for ln in block:
-                    s = ln.strip()
-                    if not s or s.startswith('.') or s.startswith(':'):
-                        continue
-                    op = s.split()[0].split('{')[0]
-                    if op in JUMP_OPS or op.startswith('if-'):
-                        m = re.search(r'(:\w+)\s*$', s)
-                        if m and m.group(1) not in labels:
-                            all_errs.append('%s %s: 跳转目标 %s 未定义'
-                                            % (rel, mname, m.group(1)))
-                pos = b + 1
+    for p in iter_smali(DEC):
+        try:
+            txt = open(p, encoding='utf-8').read()
+        except Exception:
+            continue
+        files += 1
+        rel = os.path.relpath(p, DEC)
+        # 按方法切块
+        pos = 0
+        while True:
+            a = txt.find('.method ', pos)
+            if a < 0:
+                break
+            b = txt.find('.end method', a)
+            if b < 0:
+                break
+            block = txt[a:b].split('\n')
+            mname = block[0].strip()
+            all_errs.extend(check_method(block, rel, mname))
+            # 3. 悬空跳转
+            labels = set()
+            for l in block:
+                ls = l.strip()
+                if ls.startswith(':') and ls and ' ' not in ls and not ls.startswith(':.') \
+                   and not ls.endswith(','):
+                    labels.add(ls.split()[0])
+            for ln in block:
+                s = ln.strip()
+                if not s or s.startswith('.') or s.startswith(':'):
+                    continue
+                op = s.split()[0].split('{')[0]
+                if op in JUMP_OPS or op.startswith('if-'):
+                    m = re.search(r'(:\w+)\s*$', s)
+                    if m and m.group(1) not in labels:
+                        all_errs.append('%s %s: 跳转目标 %s 未定义'
+                                        % (rel, mname, m.group(1)))
+            pos = b + 1
 
     print('扫描 smali 文件: %d' % files)
     if all_errs:
