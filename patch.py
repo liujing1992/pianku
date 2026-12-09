@@ -34,6 +34,67 @@ def clear_method(file, header, label):
     return True
 
 
+def remove_source_square_tab():
+    """
+    隐藏底部导航 index=3 的「源广场」tab。
+
+    原理：这个 App 的底部导航是 TabLayout + ViewPager（tabMode=fixed / tabGravity=fill），
+    tab 由 setupWithViewPager 按 Fragment 数量自动创建，标题则在 refreshMenuSetting()
+    里用 TablayoutUtils 渲染。App 自己隐藏「直播」tab 用的就是
+    tabLayout.getTabAt(2).view 设为 GONE —— 隐藏后 fill 模式会自动让剩余 tab 均分宽度。
+
+    这里用完全相同的做法隐藏 index=3（首页0 / 发现1 / 直播2 / 源广场3 / 我的4）：
+    - 不动 Fragment 列表，不动标题列表，因此所有 getTabAt(index) 引用都不会错位
+    - ViewPager 的 MyViewPager.scrollble 默认为 false（不可滑动），隐藏 tab 后无其他入口
+    - 纯 dex 改动，不碰任何资源
+
+    源广场本身是"导入视频源"的入口，隐藏后仍可通过「我的 → tvbox订阅」导入自有源。
+    """
+    p = path('smali_classes3/com/wbg/video/ui/activity/MainActivity.smali')
+    if not os.path.exists(p):
+        print('  [skip] MainActivity.smali 不存在')
+        return False
+    s = open(p, encoding='utf-8').read()
+    anchor = '.method public final refreshMenuSetting()V'
+    if 'cond_nosrc' in s:
+        print('  [skip] 源广场 tab 移除已应用')
+        return False
+    if anchor not in s:
+        print('  [skip] refreshMenuSetting 方法不存在')
+        return False
+    a = s.index(anchor)
+    e = s.index('.end annotation', a) + len('.end annotation')
+    inject = '''
+
+    # [去源广场] 隐藏 index=3 的 tab（与 App 隐藏「直播」tab 的做法一致）
+    invoke-virtual {p0}, Lcom/wbg/video/ui/activity/MainActivity;->l()Lcom/wbg/video/databinding/ActivityMainBinding;
+    move-result-object v0
+
+    iget-object v0, v0, Lcom/wbg/video/databinding/ActivityMainBinding;->e:Lcom/google/android/material/tabs/TabLayout;
+
+    const/4 v1, 0x3
+
+    invoke-virtual {v0, v1}, Lcom/google/android/material/tabs/TabLayout;->getTabAt(I)Lcom/google/android/material/tabs/TabLayout$Tab;
+    move-result-object v0
+
+    if-eqz v0, :cond_nosrc
+
+    iget-object v0, v0, Lcom/google/android/material/tabs/TabLayout$Tab;->view:Lcom/google/android/material/tabs/TabLayout$TabView;
+
+    # setGone(view) —— 与原有隐藏逻辑同一调用形式 (view, false, 1, null)
+    const/4 v1, 0x0
+    const/4 v2, 0x1
+    const/4 v3, 0x0
+
+    invoke-static {v0, v1, v2, v3}, Lcom/od/u4/a;->c(Landroid/view/View;ZILjava/lang/Object;)V
+
+    :cond_nosrc'''
+    s = s[:e] + inject + s[e:]
+    open(p, 'w', encoding='utf-8').write(s)
+    print('  [OK] MainActivity: 源广场 tab 已隐藏')
+    return True
+
+
 def skip_init():
     """
     MyApplication.i()：不做任何修改。
@@ -107,10 +168,10 @@ def clean_manifest():
 def main():
     print('=== 片库去广告补丁 ===')
     print('目录:', DEC)
-    print('\n[1/4] 跳过 SDK 初始化修改（避免 VerifyError）')
+    print('\n[1/5] 跳过 SDK 初始化修改（避免 VerifyError）')
     skip_init()
 
-    print('\n[2/4] 清空广告展示方法')
+    print('\n[2/5] 清空广告展示方法')
     targets = [
         (('smali_classes3/com/wbg/video/ui/fragment/HomeFragment.smali',
           '.method public final N()V'), '横幅广告'),
@@ -130,10 +191,13 @@ def main():
     for (f, header), label in targets:
         clear_method(f, header, label)
 
-    print('\n[3/4] 跳过 onDestroy 行号硬删（易误删业务代码，收益极低）')
+    print('\n[3/5] 移除源广场 tab（隐藏底部导航 index=3）')
+    remove_source_square_tab()
+
+    print('\n[4/5] 跳过 onDestroy 行号硬删（易误删业务代码，收益极低）')
     # restore_ondestroy()  已停用：用 .line 37~44 硬编码行号删除过于脆弱
 
-    print('\n[4/4] 清理 Manifest 广告组件')
+    print('\n[5/5] 清理 Manifest 广告组件')
     # 已禁用：按行删除组件会留下孤儿子标签（meta-data/intent-filter），
     # 破坏 XML 结构导致 aapt2 回编译失败。
     # SDK 初始化已掐 + 调用点已空，组件留着也不会启动，跳过这步最稳。
