@@ -1,9 +1,14 @@
 name: 构建片库去广告版
 
 on:
+  workflow_dispatch:
   push:
     branches: [ main ]
-  workflow_dispatch:
+    paths:
+      - 'patch.py'
+      - 'swap_dex.py'
+      - 'base.apk'
+      - '.github/workflows/build-dexswap.yml'
 
 jobs:
   build:
@@ -26,20 +31,24 @@ jobs:
       - name: 应用去广告补丁
         run: python3 patch.py decoded
 
-      - name: 回编译
-        run: java -jar apktool.jar b decoded -o unsigned.apk
+      - name: 回编译（只为拿 dex）
+        run: java -jar apktool.jar b decoded -o compiled.apk
+
+      - name: 只替换 dex 到原包（资源/so/assets 全部保原样）
+        run: python3 swap_dex.py base.apk compiled.apk unsigned.apk
 
       - name: 签名
         run: |
           mkdir -p signed
           java -jar uber-apk-signer.jar --apks unsigned.apk --out signed
-
-      - name: 重命名产物
-        run: |
           ls -la signed/
-          cp signed/*aligned*Signed.apk pianku-noads.apk
 
-      - name: 上传 APK
+      - name: 整理产物
+        run: |
+          cp signed/*aligned*Signed.apk pianku-noads.apk
+          ls -la pianku-noads.apk
+
+      - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
           name: pianku-noads
@@ -47,10 +56,9 @@ jobs:
           retention-days: 90
 
       - name: 发布到 Releases
-        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.sha }}
-          name: 片库去广告版 (${{ github.sha }})
+          tag_name: build-${{ github.run_number }}
+          name: 片库去广告版 build-${{ github.run_number }}
           files: pianku-noads.apk
           generate_release_notes: true

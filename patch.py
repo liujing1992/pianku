@@ -34,31 +34,24 @@ def clear_method(file, header, label):
     return True
 
 
-def clear_init():
-    """MyApplication.i(): 保留进程名设置，删掉 OSETSDK 初始化"""
+def skip_init():
+    """
+    MyApplication.i()：不做任何修改。
+
+    【为什么不清 SDK 初始化】
+    早期版本用「按行删除含 OSETSDK 的行」的做法，会把 getInstance() 调用删掉，
+    但留下紧跟其后的 move-result-object v0 —— 这是一条没有 invoke 的孤立指令，
+    dalvik 验证器直接判 VerifyError，onCreate 里一调用就崩溃（表现为白屏闪退）。
+    该方法里还有两处这种成对结构（line 20-22、32-34），按行删必坏。
+
+    广告已经通过清空全部 7 个展示入口（横幅/信息流/激励）彻底屏蔽，
+    SDK 即使在后台上报也不会弹出任何广告，因此初始化代码保持原样最安全。
+    """
     p = path('smali_classes2/com/wbg/video/application/MyApplication.smali')
-    s = open(p, encoding='utf-8').read()
-    a = s.index('.method public final i()V')
-    b = s.index('.end method', a)
-    m = s[a:b]
-    lines = m.split('\n')
-    out = []
-    skip = False
-    for ln in lines:
-        if 'Lcom/kc/openset/OSETSDK' in ln or 'Lcom/jiagu/sdk/OSETSDKProtected' in ln:
-            skip = True
-            continue
-        if skip:
-            if ln.strip().startswith('.line') or 'const-string' in ln or 'new-instance' in ln \
-               or 'invoke-direct' in ln or 'invoke-virtual' in ln or 'move-result-object' in ln:
-                continue
-            skip = False
-        out.append(ln)
-    newm = '\n'.join(out)
-    # 在 return 前插注释
-    newm = newm.replace('    return-void', '    # [去广告] OSETSDK 初始化已移除\n    return-void')
-    open(p, 'w', encoding='utf-8').write(s[:a] + newm + s[b:])
-    print('  [OK] MyApplication.i() SDK 初始化已移除')
+    if not os.path.exists(p):
+        print('  [skip] MyApplication.smali 不存在')
+        return
+    print('  [OK] MyApplication.i() 保持原样（避免孤立 move-result 导致 VerifyError）')
 
 
 def restore_ondestroy():
@@ -114,8 +107,8 @@ def clean_manifest():
 def main():
     print('=== 片库去广告补丁 ===')
     print('目录:', DEC)
-    print('\n[1/4] 掐掉广告 SDK 初始化')
-    clear_init()
+    print('\n[1/4] 跳过 SDK 初始化修改（避免 VerifyError）')
+    skip_init()
 
     print('\n[2/4] 清空广告展示方法')
     targets = [
@@ -137,8 +130,8 @@ def main():
     for (f, header), label in targets:
         clear_method(f, header, label)
 
-    print('\n[3/4] 修复 onDestroy 误删风险')
-    restore_ondestroy()
+    print('\n[3/4] 跳过 onDestroy 行号硬删（易误删业务代码，收益极低）')
+    # restore_ondestroy()  已停用：用 .line 37~44 硬编码行号删除过于脆弱
 
     print('\n[4/4] 清理 Manifest 广告组件')
     # 已禁用：按行删除组件会留下孤儿子标签（meta-data/intent-filter），
